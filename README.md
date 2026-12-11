@@ -25,14 +25,28 @@ It then reports and plots what each band gets:
 
 ## Installation
 
+Make a virtual environment and install `subkat` straight from GitHub:
+
 ```bash
-git clone <repository URL> subkat && cd subkat
-python3 -m venv .venv && source .venv/bin/activate
-pip install .            # or pip install ".[ms]" to also check against a measurement set (adds dask-ms)
+python3 -m venv ~/venvs/subkat && source ~/venvs/subkat/bin/activate
+pip install "git+https://github.com/AKHughes1994/subkat.git"
 ```
 
+That's all: the `subkat` command is now available whenever the environment is active. To also check against a
+measurement set (this adds dask-ms):
+
+```bash
+pip install "subkat[ms] @ git+https://github.com/AKHughes1994/subkat.git"
+```
+
+To update to the latest version, run the same `pip install` with `--upgrade`.
+
 `requirements.txt` pins a set of versions known to work on Python 3.12.3. To install those instead:
-`pip install -r requirements.txt && pip install --no-deps .`
+
+```bash
+pip install -r https://raw.githubusercontent.com/AKHughes1994/subkat/main/requirements.txt
+pip install --no-deps "git+https://github.com/AKHughes1994/subkat.git"
+```
 
 ## Quick start
 
@@ -115,9 +129,11 @@ possible.
 
 **Metric 1: beam size mismatch beyond the tolerance**
 
-$$\max\left(0,\ \frac{\max_b s_b}{\min_b s_b} - 1 - \texttt{resolution\_tolerance}\right), \qquad s_b = \sqrt{\theta_\mathrm{maj}\,\theta_\mathrm{min}}$$
+```math
+\max\left(0,\ \frac{\max_b s_b}{\min_b s_b} - 1 - \texttt{resolution\_tolerance}\right), \qquad s_b = \sqrt{\theta_\mathrm{maj}\,\theta_\mathrm{min}}
+```
 
-Here $\theta_\mathrm{maj}$ and $\theta_\mathrm{min}$ are band $b$'s predicted Briggs (`robust`) beam axes. For
+Here $`\theta_\mathrm{maj}`$ and $`\theta_\mathrm{min}`$ are band $`b`$'s predicted Briggs (`robust`) beam axes. For
 example:
 - 0 means the beam sizes agree within the tolerance;
 - 0.67 means the largest beam is 1 + 0.15 + 0.67 ≈ 1.8× the size of the smallest.
@@ -127,9 +143,11 @@ the short ones.
 
 **Metric 2: a weighted sum over the bands**
 
-$$\texttt{elongation\_weight}\sum_b\left(\frac{\theta_\mathrm{maj}}{\theta_\mathrm{min}} - 1\right) + \texttt{gap\_weight}\sum_b g_b + \texttt{balance\_weight}\times\text{imbalance}$$
+```math
+\texttt{elongation\_weight}\sum_b\left(\frac{\theta_\mathrm{maj}}{\theta_\mathrm{min}} - 1\right) + \texttt{gap\_weight}\sum_b g_b + \texttt{balance\_weight}\times\text{imbalance}
+```
 
-where $g_b$ is the band's [uv gap fraction](#uv-gap-fraction); the [imbalance](#antenna-imbalance) is defined
+where $`g_b`$ is the band's [uv gap fraction](#uv-gap-fraction); the [imbalance](#antenna-imbalance) is defined
 under [Shared measures](#shared-measures).
 
 **Suggested uv cut.** The run fits, for each band, the smallest origin-centred ellipse that encloses the
@@ -145,7 +163,7 @@ run also reports:
 - the predicted and fitted beams with the cut;
 - the noise change under natural, Briggs and uniform weighting.
 
-The noise always rises under natural weighting, by $1/\sqrt{1-f_\mathrm{lost}} - 1$, where $f_\mathrm{lost}$ is the
+The noise always rises under natural weighting, by $`1/\sqrt{1-f_\mathrm{lost}} - 1`$, where $`f_\mathrm{lost}`$ is the
 fraction of visibilities lost. Under uniform weighting the noise can *fall*. Every filled uv cell gets about the
 same total weight, so the many sparse outer cells that the cut removes were taking weight away from the densely
 sampled core. Without them, the core is downweighted less and its samples count for more.
@@ -161,11 +179,13 @@ The highest-frequency band takes the outer antenna of each close pair, so it get
 
 **Metric 1: how far the highest-frequency band falls short of sitting outward**
 
-$$\max\left(0,\ \frac{n_\mathrm{bands}}{2} - \Delta\right)$$
+```math
+\max\left(0,\ \frac{n_\mathrm{bands}}{2} - \Delta\right)
+```
 
-Antennas are ranked by distance from the array centre (rank 0 is nearest), and $\Delta$ is the mean rank of the
+Antennas are ranked by distance from the array centre (rank 0 is nearest), and $`\Delta`$ is the mean rank of the
 highest-frequency band's antennas minus the mean rank of the other bands'. If the bands alternated strictly from
-the centre outwards, the highest band would sit $n_\mathrm{bands}/2$ ranks further out on average. Metric 1 is 0
+the centre outwards, the highest band would sit $`n_\mathrm{bands}/2`$ ranks further out on average. Metric 1 is 0
 when it is at least that far out.
 
 **Metric 2:** the neighbourhood mix error (weight 1) plus `balance_weight` × imbalance.
@@ -173,7 +193,9 @@ when it is at least that far out.
 Each antenna's neighbourhood is that antenna and its 6 nearest neighbours on the ground. For each neighbourhood
 and each band, the mismatch is:
 
-$$\left(\text{band's fraction of the neighbourhood}\right) - \left(\text{band's share of all antennas}\right)$$
+```math
+\left(\text{band's fraction of the neighbourhood}\right) - \left(\text{band's share of all antennas}\right)
+```
 
 The neighbourhood mix error is the RMS of this mismatch over every neighbourhood and every band. It is 0 when
 every patch of the array is split in the same proportions as the whole array.
@@ -200,23 +222,23 @@ bands' lists, as the bands are observed at the same time.
 
 ### Predicted beam
 
-Near its peak, the PSF is $1 - 2\pi^2\,\mathbf{l}^\mathsf{T} S\,\mathbf{l}$, where $\mathbf{l}$ is the sky position
-offset from the phase centre and $S$ is the weighted mean of $\begin{pmatrix}u^2 & uv\\ uv & v^2\end{pmatrix}$ over
-the uv cells. That matches the peak of a Gaussian whose FWHM along each eigenvector of $S$ (eigenvalue $s$) is
-$\sqrt{2\ln 2}/(\pi\sqrt{s})$.
+Near its peak, the PSF is $`1 - 2\pi^2\,\mathbf{l}^\mathsf{T} S\,\mathbf{l}`$, where $`\mathbf{l}`$ is the sky
+position offset from the phase centre and $`S`$ is the weighted mean of
+$`\begin{pmatrix}u^2 & uv\\ uv & v^2\end{pmatrix}`$ over the uv cells. That matches the peak of a Gaussian whose
+FWHM along each eigenvector of $`S`$ (eigenvalue $`s`$) is $`\sqrt{2\ln 2}/(\pi\sqrt{s})`$.
 
 Because every baseline counts, not just the longest, this predicts the main lobe well. In the example run, L's
 Briggs 0 beam is predicted at 8.98″ × 6.07″ and fitted at 8.93″ × 6.04″.
 
 ### Weighting
 
-The weights use the PSF image's uv grid. A uv cell holding $n$ samples gives each sample the weight:
+The weights use the PSF image's uv grid. A uv cell holding $`n`$ samples gives each sample the weight:
 
-- **uniform**: $1/n$, so every filled cell weighs the same;
-- **Briggs**: $1/(1 + n f^2)$ with $f^2 = (5\times10^{-R})^2\,N/\sum n^2$, where $R$ is `robust` and $N$ is the
+- **uniform**: $`1/n`$, so every filled cell weighs the same;
+- **Briggs**: $`1/(1 + n f^2)`$ with $`f^2 = (5\times10^{-R})^2\,N/\sum n^2`$, where $`R`$ is `robust` and $`N`$ is the
   number of samples. This is Briggs weighting as in CASA and WSClean.
 
-The image noise, relative to the noise of one sample, is $\sqrt{\sum w^2}/\sum w$.
+The image noise, relative to the noise of one sample, is $`\sqrt{\sum w^2}/\sum w`$.
 
 ### uv gap fraction
 
@@ -229,8 +251,8 @@ those holes.
 
 ### Antenna imbalance
 
-$\sum_b |n_b - \bar n| / N$, where $n_b$ is the number of antennas in band $b$, $\bar n$ is the mean over the
-bands, and $N$ is the total. It is 0 for an equal split. For example, with 64 antennas:
+$`\sum_b |n_b - \bar n| / N`$, where $`n_b`$ is the number of antennas in band $`b`$, $`\bar n`$ is the mean over
+the bands, and $`N`$ is the total. It is 0 for an equal split. For example, with 64 antennas:
 - 33/31 gives 2/64 ≈ 0.031;
 - 37/27 gives 0.156.
 
@@ -302,7 +324,7 @@ uv cut                              uv < 14541 λ, the semi-minor axis of L's en
 ## Checking the UVW calculation
 
 ```bash
-pip install ".[ms]"          # once: adds dask-ms
+pip install "subkat[ms] @ git+https://github.com/AKHughes1994/subkat.git"   # once: adds dask-ms
 subkat path/to/observation.ms
 ```
 
