@@ -58,11 +58,13 @@ mkdir my_observation && cd my_observation
 subkat                          # first run: writes subarray_config.yaml here, then stops
 # edit subarray_config.yaml: source, start time, bands, mode ...
 subkat subarray_config.yaml     # run it
+subkat path/to/observation.ms   # optional: check the simulated uv tracks against a real MeerKAT MS (needs the [ms] extra)
 subkat --help
 ```
 
 If you run `subkat` with no arguments in a folder that already has a `subarray_config.yaml`, it asks whether you
 want to reset it to the defaults; answer `N` to just run with it. `python -m subkat` does the same as `subkat`.
+For the measurement-set check, see [Checking the UVW calculation](#checking-the-uvw-calculation).
 
 The default config is the example I use throughout this README: GX 339-4 at L-band and S0, for one hour from
 2021-12-11 13:35 UTC. Run it as is first to see what you get.
