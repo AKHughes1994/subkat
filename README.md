@@ -124,8 +124,8 @@ works.
 This is the mode I built `subkat` for. I work on spectropolarimetry, and for that the point of observing several
 bands at once is a broader band: I want to follow the emission (and its polarisation) smoothly in frequency across
 all of them. That only works if every band sees the source the same way. If L-band has a 9″ beam and S0 a 5″
-beam, the bands are averaging over different parts of the source, and a change in resolution can look like a
-change in the spectrum.
+beam, emission that is resolved in one band is blended together in the other, and that difference can look like
+spectral evolution between the bands.
 
 So `resolution` mode aims for two arrays with the same spectral information. With the same antennas, L's beam is
 about twice the size of S0's, so I give L the longer baselines and S0 the shorter ones until their beams match,
