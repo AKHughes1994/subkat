@@ -1,14 +1,16 @@
 # subkat
 
-Plan how to split the MeerKAT array between up to three receiver bands observed at the same time (for example
-L-band and S0 together). Every antenna goes to exactly one band.
+MeerKAT can split its dishes between receiver bands and observe in all of them at once, e.g. half the array at
+L-band and half at S0. That gets you a much wider frequency coverage in one go, but you have to decide which dishes
+go where, and that choice sets what each band can see. I wrote `subkat` to make that choice for me (or to check
+mine), for up to three bands at once.
 
-`subkat` simulates the uv track of your observation and either chooses each band's sub-array or reads your own.
-It then reports and plots what each band gets:
-- uv coverage;
-- predicted and fitted beams, under uniform and Briggs weighting;
-- in `resolution` mode, a common upper uv cut that matches the beams and makes them close to round, with the data
-  and noise that cut costs.
+You give it your source and observing time. It simulates the uv track, splits the antennas between the bands
+(every antenna goes to exactly one), and tells you what each band gets:
+- its uv coverage;
+- its beam, predicted and fitted, under uniform and Briggs weighting;
+- in the default `resolution` mode, a uv cut that gives every band the same round beam, and how much data and
+  noise that cut costs you.
 
 ## Contents
 
@@ -16,8 +18,8 @@ It then reports and plots what each band gets:
 - [Quick start](#quick-start)
 - [What a run does](#what-a-run-does)
 - [Configuration](#configuration)
-- [Modes and their metrics](#modes-and-their-metrics)
-- [Shared measures](#shared-measures)
+- [Which mode should I use?](#which-mode-should-i-use) (in full: [MODES.md](MODES.md))
+- [PSFs and beams](#psfs-and-beams)
 - [Outputs](#outputs)
 - [Reading the report](#reading-the-report)
 - [Checking the UVW calculation](#checking-the-uvw-calculation)
@@ -32,8 +34,8 @@ python3 -m venv ~/venvs/subkat && source ~/venvs/subkat/bin/activate
 pip install "git+https://github.com/AKHughes1994/subkat.git"
 ```
 
-That's all: the `subkat` command is now available whenever the environment is active. To also check against a
-measurement set (this adds dask-ms):
+That's it: you'll have the `subkat` command whenever the environment is active. If you also want to check the uv
+calculation against one of your own measurement sets, install the extra (it adds dask-ms):
 
 ```bash
 pip install "subkat[ms] @ git+https://github.com/AKHughes1994/subkat.git"
@@ -41,7 +43,8 @@ pip install "subkat[ms] @ git+https://github.com/AKHughes1994/subkat.git"
 
 To update to the latest version, run the same `pip install` with `--upgrade`.
 
-`requirements.txt` pins a set of versions known to work on Python 3.12.3. To install those instead:
+`requirements.txt` pins the package versions I developed and tested `subkat` with, on my laptop (Python 3.12.3).
+If the latest versions give you trouble, install those instead:
 
 ```bash
 pip install -r https://raw.githubusercontent.com/AKHughes1994/subkat/main/requirements.txt
@@ -58,32 +61,30 @@ subkat subarray_config.yaml     # run it
 subkat --help
 ```
 
-If you run `subkat` with no arguments in a folder that already has a `subarray_config.yaml`, it asks whether to
-reset that file to the defaults. Answer `N` to run with it. `python -m subkat` works the same as `subkat`.
+If you run `subkat` with no arguments in a folder that already has a `subarray_config.yaml`, it asks whether you
+want to reset it to the defaults; answer `N` to just run with it. `python -m subkat` does the same as `subkat`.
 
-The default config runs the example used throughout this README: GX 339-4 with L-band and S0, for one hour from
-2021-12-11 13:35 UTC.
+The default config is the example I use throughout this README: GX 339-4 at L-band and S0, for one hour from
+2021-12-11 13:35 UTC. Run it as is first to see what you get.
 
 ## What a run does
 
-1. **Config.** Your settings are read on top of the defaults; anything you leave out keeps its default. Every
-   problem found (an unknown band, a misspelt antenna, an impossible `min_antennas` ...) is reported at once, before
-   anything runs. Unknown settings stop the run.
-2. **Elevation.** The source must stay above `min_elevation_deg` for the whole track. If it doesn't, the run stops
-   and lists when the source is up in the 24 h from the start.
-3. **Track.** The uv track of every antenna not excluded is simulated, dump by dump.
+1. **Config.** Your settings are read on top of the defaults, so anything you leave out keeps its default. I check
+   everything before running and list every problem at once (an unknown band, a misspelt antenna, an impossible
+   `min_antennas` ...), so you can fix them in one go. Unknown settings stop the run, so typos can't slip through.
+2. **Elevation.** The source has to stay above `min_elevation_deg` for the whole track. If it doesn't, the run
+   stops and tells you when the source is up in the 24 h from your start time.
+3. **Track.** I simulate the uv track of every antenna you haven't excluded, dump by dump.
 4. **Split.**
-   - In `resolution` and `antenna` mode, the search starts from a balanced split: antennas are dealt in turn from the
-     array centre outwards. It then improves the split by local search. Each round tries moving each antenna to
-     another band, and swapping each pair of antennas between bands, then applies the one change that lowers the
-     cost most. The search stops when no change helps. No band drops below `min_antennas`.
-   - In `manual` mode, each band's antennas are read from a list file instead (see [manual](#manual)).
-5. **Statistics, uv cut and PSFs.** For each band, the run works out:
-   - its statistics;
-   - the uv cut (`resolution` mode only);
-   - its PSFs and fitted Gaussian beams, under uniform and Briggs weighting, with and without the cut.
-6. **Outputs.** The run writes the antenna lists, a YAML summary, the log and the plots. It prints how long each
-   stage took, then one grouped **RESULTS** report (see [Reading the report](#reading-the-report)).
+   - In `resolution` and `antenna` mode, I start from a balanced split, dealing the antennas out in turn from the
+     array centre outwards. Then I improve it one step at a time: each round tries moving every antenna to another
+     band and swapping every pair between bands, keeps the single change that helps most, and stops when nothing
+     helps. No band drops below `min_antennas`.
+   - In `manual` mode, I read your antenna lists instead (see [MODES.md](MODES.md#manual)).
+5. **Statistics, uv cut and PSFs.** For each band I work out its statistics, the uv cut (`resolution` mode only),
+   and its PSFs and fitted beams under uniform and Briggs weighting, with and without the cut.
+6. **Outputs.** I save the antenna lists, a YAML summary, the log and the plots, then print one grouped
+   **RESULTS** report at the end (see [Reading the report](#reading-the-report)).
 
 A two-band, one-hour run takes about 20 s.
 
@@ -112,149 +113,59 @@ A two-band, one-hour run takes about 20 s.
 
 Set a weight to 0 to ignore that term.
 
-## Modes and their metrics
+## Which mode should I use?
 
-In `resolution` and `antenna` mode, a split's cost is a pair of metrics, `[metric 1, metric 2]`. Each is 0 for a
-perfect split.
+It depends on why you're splitting the array. Set it with `mode:` in the config. This section is the thinking
+behind each mode; [MODES.md](MODES.md) has the details: the metrics, what the numbers mean, and how the uv cut
+works.
 
-The search compares metric 1 first and uses metric 2 only to choose between splits with equal metric 1. So it will
-accept a worse metric 2 to lower metric 1, and once metric 1 reaches 0, every later round only improves metric 2.
+### `resolution` (the default): the same view in every band
 
-Metric 2 has no units: use it only to compare splits within one run.
+This is the mode I built `subkat` for. I work on spectropolarimetry, and for that the point of observing several
+bands at once is a broader band: I want to follow the emission (and its polarisation) smoothly in frequency across
+all of them. That only works if every band sees the source the same way. If L-band has a 9″ beam and S0 a 5″
+beam, the bands are averaging over different parts of the source, and a change in resolution can look like a
+change in the spectrum.
 
-### resolution
+So `resolution` mode aims for two arrays with the same spectral information. With the same antennas, L's beam is
+about twice the size of S0's, so I give L the longer baselines and S0 the shorter ones until their beams match,
+then make the beams as round, and the uv coverage as free of gaps, as I can. Finally I suggest a common uv cut so
+you can image every band at the same, round resolution, and tell you how much data and noise that cut costs.
 
-Matched, round beams: every band gets the same resolution, with beams as round and uv coverage as gap-free as
-possible.
+### `antenna`: the same layout in every band
 
-**Metric 1: beam size mismatch beyond the tolerance**
+This one just makes evenly interlaced arrays: every patch of the array is split evenly between the bands, so each
+band gets the whole array's layout, thinned out. In wavelengths, the higher band's uv coverage is then a scaled-up
+copy of the lower band's, so it has proportionally finer resolution (about twice as fine for S0 against L).
 
-```math
-\max\left(0,\ \frac{\max_b s_b}{\min_b s_b} - 1 - \texttt{resolution\_tolerance}\right), \qquad s_b = \sqrt{\theta_\mathrm{maj}\,\theta_\mathrm{min}}
-```
+I'd use this if I wanted that extra angular resolution, e.g. to compare the structure of a source on different
+scales, with the difference between the bands coming only from frequency, not from which dishes each band got.
 
-Here $`\theta_\mathrm{maj}`$ and $`\theta_\mathrm{min}`$ are band $`b`$'s predicted Briggs (`robust`) beam axes. For
-example:
-- 0 means the beam sizes agree within the tolerance;
-- 0.67 means the largest beam is 1 + 0.15 + 0.67 ≈ 1.8× the size of the smallest.
+### `manual`: your own split
 
-With the same antennas, L's beam is about twice the size of S0's, so the search gives L the long baselines and S0
-the short ones.
+For doing your own thing. You write each band's antenna list, and `subkat` reports and plots what those sub-arrays
+give you, against the full array. The first run makes a plot with every antenna labelled by name to choose from;
+[MODES.md](MODES.md#manual) has the steps.
 
-**Metric 2: a weighted sum over the bands**
+### Reading the cost
 
-```math
-\texttt{elongation\_weight}\sum_b\left(\frac{\theta_\mathrm{maj}}{\theta_\mathrm{min}} - 1\right) + \texttt{gap\_weight}\sum_b g_b + \texttt{balance\_weight}\times\text{imbalance}
-```
+In `resolution` and `antenna` mode the report shows the split's cost as `[metric 1, metric 2]`, each 0 for a
+perfect split. Metric 1 is the mode's main goal (matched beam sizes, or the higher band sitting on the outside);
+metric 2 is everything else, and only decides between splits with equal metric 1.
 
-where $`g_b`$ is the band's [uv gap fraction](#uv-gap-fraction); the [imbalance](#antenna-imbalance) is defined
-under [Shared measures](#shared-measures).
+## PSFs and beams
 
-**Suggested uv cut.** The run fits, for each band, the smallest origin-centred ellipse that encloses the
-sub-array's uv coverage at the bottom of the band. That is where the coverage is smallest in wavelengths. The cut
-is the smallest of these ellipses' semi-minor axes. Every band then fills the circle out to the cut, so its beam
-comes out close to round.
+I estimate each sub-array's PSF by:
+1. gridding its simulated uv samples (every dump, over `n_chan` channels across the band) onto a 512 × 512 uv grid;
+2. weighting them, uniform or Briggs (`robust`), as CASA and WSClean do;
+3. Fourier transforming the weighted grid into the PSF image.
 
-The cut is printed ready to use, e.g. `CASA uvrange='<14541lambda'`, `WSClean -maxuv-l 14541`. For each band, the
-run also reports:
-- the enclosing ellipse, in λ and metres;
-- the baselines the cut drops (shortest at the top of the band, longest at the bottom), and the fraction of
-  visibilities lost;
-- the predicted and fitted beams with the cut;
-- the noise change under natural, Briggs and uniform weighting.
+The beam is a 2D Gaussian fitted to the PSF's main lobe, and the noise changes from the uv cut come from the same
+weights.
 
-The noise always rises under natural weighting, by $`1/\sqrt{1-f_\mathrm{lost}} - 1`$, where $`f_\mathrm{lost}`$ is the
-fraction of visibilities lost. Under uniform weighting the noise can *fall*. Every filled uv cell gets about the
-same total weight, so the many sparse outer cells that the cut removes were taking weight away from the densely
-sampled core. Without them, the core is downweighted less and its samples count for more.
-
-The ellipse is fitted with Khachiyan's algorithm, using Todd & Yildirim's away steps.
-
-### antenna
-
-Interlaced arrays: every band gets the same layout on the ground, thinned. In metres, L and S0 look alike; in
-wavelengths, S0's coverage is a scaled-up copy of L's.
-
-The highest-frequency band takes the outer antenna of each close pair, so it gets slightly longer baselines.
-
-**Metric 1: how far the highest-frequency band falls short of sitting outward**
-
-```math
-\max\left(0,\ \frac{n_\mathrm{bands}}{2} - \Delta\right)
-```
-
-Antennas are ranked by distance from the array centre (rank 0 is nearest), and $`\Delta`$ is the mean rank of the
-highest-frequency band's antennas minus the mean rank of the other bands'. If the bands alternated strictly from
-the centre outwards, the highest band would sit $`n_\mathrm{bands}/2`$ ranks further out on average. Metric 1 is 0
-when it is at least that far out.
-
-**Metric 2:** the neighbourhood mix error (weight 1) plus `balance_weight` × imbalance.
-
-Each antenna's neighbourhood is that antenna and its 6 nearest neighbours on the ground. For each neighbourhood
-and each band, the mismatch is:
-
-```math
-\left(\text{band's fraction of the neighbourhood}\right) - \left(\text{band's share of all antennas}\right)
-```
-
-The neighbourhood mix error is the RMS of this mismatch over every neighbourhood and every band. It is 0 when
-every patch of the array is split in the same proportions as the whole array.
-
-`resolution_tolerance`, `elongation_weight` and `gap_weight` are not used in this mode.
-
-### manual
-
-No search: you choose the antennas.
-
-1. Set `mode: manual` and run. Until **every** band has a list, the run only makes the output folders and
-   `plots/<stem>_antennas.png` (every antenna labelled by name, whole array and core), then stops and says which
-   lists are missing.
-2. Write each band's antennas (names separated by commas, spaces or new lines) to a file in
-   `subarray_output/antenna_lists/` whose name ends in `_<band>_antennas.txt`, e.g. `my_L_antennas.txt`. The
-   antenna lists written by a `resolution` or `antenna` run can be used as they are. If several files match a band,
-   the first by name is used, and the log says which.
-3. Run again to get the full breakdown of your sub-arrays against the full array: statistics, beams, PSFs and plots.
-
-Each list needs at least 2 antennas, none of them unknown or excluded from that band. No antenna may be in two
-bands' lists, as the bands are observed at the same time.
-
-## Shared measures
-
-### Predicted beam
-
-Near its peak, the PSF is $`1 - 2\pi^2\,\mathbf{l}^\mathsf{T} S\,\mathbf{l}`$, where $`\mathbf{l}`$ is the sky
-position offset from the phase centre and $`S`$ is the weighted mean of
-$`\begin{pmatrix}u^2 & uv\\ uv & v^2\end{pmatrix}`$ over the uv cells. That matches the peak of a Gaussian whose
-FWHM along each eigenvector of $`S`$ (eigenvalue $`s`$) is $`\sqrt{2\ln 2}/(\pi\sqrt{s})`$.
-
-Because every baseline counts, not just the longest, this predicts the main lobe well. In the example run, L's
-Briggs 0 beam is predicted at 8.98″ × 6.07″ and fitted at 8.93″ × 6.04″.
-
-### Weighting
-
-The weights use the PSF image's uv grid. A uv cell holding $`n`$ samples gives each sample the weight:
-
-- **uniform**: $`1/n`$, so every filled cell weighs the same;
-- **Briggs**: $`1/(1 + n f^2)`$ with $`f^2 = (5\times10^{-R})^2\,N/\sum n^2`$, where $`R`$ is `robust` and $`N`$ is the
-  number of samples. This is Briggs weighting as in CASA and WSClean.
-
-The image noise, relative to the noise of one sample, is $`\sqrt{\sum w^2}/\sum w`$.
-
-### uv gap fraction
-
-The uv plane is divided into a polar grid: 20 rings out to the full array's reach, by 12 position-angle sectors
-over 180°. The gap fraction is the fraction of these cells that no baseline reaches, counting only the rings
-within the sub-array's longest baseline.
-
-A beam can be round on average yet have big holes in its uv coverage, and so high sidelobes; this term penalises
-those holes.
-
-### Antenna imbalance
-
-$`\sum_b |n_b - \bar n| / N`$, where $`n_b`$ is the number of antennas in band $`b`$, $`\bar n`$ is the mean over
-the bands, and $`N`$ is the total. It is 0 for an equal split. For example, with 64 antennas:
-- 33/31 gives 2/64 ≈ 0.031;
-- 37/27 gives 0.156.
+Fitting a PSF for every split the search tries would be far too slow, so during the search I predict the beam
+straight from the uv coverage instead. The report shows the predicted and fitted beams side by side, so you can
+see how well they agree; see [MODES.md](MODES.md#predicted-beam) for how the prediction works.
 
 ## Outputs
 
@@ -269,8 +180,8 @@ subarray_output/
 └── plots/           see below
 ```
 
-Examples of the plots, from the default config, are in [`example_images/`](example_images/) (the `resolution_*`,
-`antenna_*` and `manual_*` files are from runs in each mode).
+You'll find examples of every plot, from the default config, in [`example_images/`](example_images/); the
+`resolution_*`, `antenna_*` and `manual_*` files come from runs in each mode.
 
 | Plot | Shows | Example |
 |---|---|---|
@@ -287,8 +198,8 @@ All PSF plots from one run share the same angular range, so you can compare them
 
 ## Reading the report
 
-While it runs, `subkat` prints only its progress: the search rounds and how long each stage took. All the results
-are printed once, grouped, at the end. Part of the report from the example `resolution` run:
+While it runs, `subkat` only prints its progress (the search rounds and how long each stage took), then gives you
+all the results at the end, grouped by band. Here's part of the report from the example `resolution` run:
 
 ```
 ================================================== RESULTS ===================================================
@@ -313,7 +224,7 @@ uv cut                              uv < 14541 λ, the semi-minor axis of L's en
     Noise change                    natural +9.4%, briggs 0 +10.2%, uniform -65.8%  (+ = noisier)
 ```
 
-- **Split cost, Metric 1 and Metric 2:** see [Modes and their metrics](#modes-and-their-metrics). Each term of
+- **Split cost, Metric 1 and Metric 2:** see [MODES.md](MODES.md). Each term of
   metric 2 is shown as weight × value = contribution, with its share of metric 2: first at the balanced start, then
   for the chosen split.
 - **Beams:** each fitted beam is shown next to the predicted beam for the same weighting. The uniform beam is
@@ -328,31 +239,28 @@ pip install "subkat[ms] @ git+https://github.com/AKHughes1994/subkat.git"   # on
 subkat path/to/observation.ms
 ```
 
-This recomputes the UVW of every row of the measurement set (first field, first spectral window) and compares
-them with the UVW in the MS. It writes a log to `./subarray_output/logs` and a plot to `./subarray_output/plots`.
-The check passes if every |MS − computed| is below 1 λ at the top of the band.
+Everything above relies on the simulated uv tracks being right, so I checked them against a real observation. If
+you want to check them yourself, give `subkat` a MeerKAT measurement set. It recomputes the UVW of every row (first
+field, first spectral window), compares them with the MS, and passes if every |MS − computed| is below 1 λ at the
+top of the band. It writes a log to `./subarray_output/logs` and a plot to `./subarray_output/plots` (example:
+`example_images/validation_uvw.png`).
 
-The calculation reproduces a MeerKAT L-band observation of GX 339-4:
-- maximum error 0.108 λ at 1712 MHz (18.8 mm);
-- 1.7 mm RMS per component.
-
-To do this it uses:
-- baselines ant1 − ant2;
-- the phase centre at its apparent (aberrated) position;
-- Earth rotation from UTC.
-
-An example of the plot is `example_images/validation_uvw.png`.
+On a MeerKAT L-band observation of GX 339-4 the calculation matches to 0.108 λ at worst (18.8 mm at 1712 MHz),
+and 1.7 mm RMS per component. To get there it uses baselines ant1 − ant2, the phase centre at its apparent
+(aberrated) position, and Earth rotation from UTC, the same conventions as MeerKAT's measurement sets.
 
 ## Limitations
 
-- **The search finds a good split, not necessarily the best one.** The local search stops at the first split that
-  no single move or swap improves. A different starting split could do better.
-- **Uniform weighting depends on the uv cell size.** The weights use the cells of the 512-pixel PSF image, a field
-  about 50 beams across. A real image with a wider field has smaller uv cells, which changes the uniform results,
-  especially the noise. Briggs weighting depends much less on the cell size, so its numbers carry over to real
-  imaging better.
-- **Fewer S-band receivers.** Not every dish has a working S-band receiver at any given time. Check the current
-  number with SARAO and use `exclude_band` for the dishes without one.
-- **The noise estimates are relative.** They give the change from the uv cut, not absolute sensitivities, and they
-  assume every visibility has the same noise.
+A few things to keep in mind:
+
+- **The search finds a good split, not necessarily the best one.** It stops at the first split that no single move
+  or swap improves, so a different starting point could do better.
+- **Uniform weighting depends on the uv cell size.** My weights use the cells of a 512-pixel PSF image, a field
+  about 50 beams across. Your real image will probably cover a wider field, with smaller uv cells, and that changes
+  the uniform results, especially the noise. Briggs weighting barely depends on the cell size, so trust its
+  numbers more.
+- **Not every dish has a working S-band receiver.** Check the current number with SARAO and put the ones that
+  don't in `exclude_band`.
+- **The noise estimates are relative.** They tell you how the uv cut changes the noise, not your actual
+  sensitivity, and they assume every visibility has the same noise.
 - **One track per run.** Each run covers a single track of one source with the MeerKAT dishes.
