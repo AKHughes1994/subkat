@@ -82,13 +82,18 @@ The default config is the example I use throughout this README: GX 339-4 at L-ba
      array centre outwards. Then I improve it one step at a time: each round tries moving every antenna to another
      band and swapping every pair between bands, keeps the single change that helps most, and stops when nothing
      helps. No band drops below `min_antennas`.
+   - A search like this can get stuck on a split that's good but not the best, so I run it `n_starts` times
+     (default 10): once from the balanced start, then from random balanced splits, and keep the one with the lowest
+     cost. The random starts are seeded, so re-running the same config gives the same split.
    - In `manual` mode, I read your antenna lists instead (see [MODES.md](MODES.md#manual)).
 5. **Statistics, uv cut and PSFs.** For each band I work out its statistics, the uv cut (`resolution` mode only),
    and its PSFs and fitted beams under uniform and Briggs weighting, with and without the cut.
 6. **Outputs.** I save the antenna lists, a YAML summary, the log and the plots, then print one grouped
    **RESULTS** report at the end (see [Reading the report](#reading-the-report)).
 
-A two-band, one-hour run takes about 20 s.
+A two-band, one-hour run takes about 20 s with `n_starts: 1`. Each extra start adds a few seconds in `resolution`
+mode (about 3 s from the balanced start; random starts usually need more rounds) and well under a second in
+`antenna` mode.
 
 ## Configuration
 
@@ -104,6 +109,7 @@ A two-band, one-hour run takes about 20 s.
 | `n_chan` | `64` | Channels per band used for the coverage (more is slower and barely different) |
 | `mode` | `resolution` | `resolution`, `antenna` or `manual` (below) |
 | `min_antennas` | `25` | Fewest antennas any band may have (`resolution` and `antenna`) |
+| `n_starts` | `10` | `resolution` and `antenna`: how many times to run the search, from the balanced start and then from random ones; the lowest cost wins (1 = balanced start only, fastest) |
 | `resolution_tolerance` | `0.15` | `resolution`: beam sizes must match within this fraction |
 | `robust` | `0.0` | Briggs robust of the predicted beams (and, in `resolution` mode, the matched beams); -2 is close to uniform, 2 to natural |
 | `elongation_weight` | `2.0` | `resolution`: weight of beam elongation |
@@ -255,8 +261,10 @@ and 1.7 mm RMS per component. To get there it uses baselines ant1 − ant2, the 
 
 A few things to keep in mind:
 
-- **The search finds a good split, not necessarily the best one.** It stops at the first split that no single move
-  or swap improves, so a different starting point could do better.
+- **The search finds a good split, not necessarily the best one.** Each search stops at the first split that no
+  single move or swap improves. Running it from several starts (`n_starts`) makes a poor result much less likely,
+  and the report tells you how many starts reached the winning cost: if most of them did, you can be fairly
+  confident there isn't a better split to find. If only one did, try a larger `n_starts`.
 - **Uniform weighting depends on the uv cell size.** My weights use the cells of a 512-pixel PSF image, a field
   about 50 beams across. Your real image will probably cover a wider field, with smaller uv cells, and that changes
   the uniform results, especially the noise. Briggs weighting barely depends on the cell size, so trust its

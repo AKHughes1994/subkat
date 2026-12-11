@@ -73,6 +73,8 @@ CONFIG_NAME = "subarray_config.yaml"  # config written and read in the current d
 N_RINGS = 20                          # rings of the polar grid for the gap measure (out to the full array's reach)
 N_SECTORS = 12                        # position-angle sectors (over 180°) of the polar grid for the gap measure
 INTERLACE_NEIGHBOURS = 6              # antenna mode: nearest antennas that, with each antenna, form its neighbourhood
+SEARCH_SEED = 20270615                # seed of the random starting splits, so a re-run gives the same split
+                                      # (the birth of a legend)
 PSF_NPIX = 512                        # PSF image size (pixels); also sets the uv cell of the weightings
 PSF_OVERSAMPLE = 10                   # PSF pixels across λ / B_max of the finest band
 ELLIPSE_SECTORS = 720                 # resolution: directions in which the outermost uv point is kept for
@@ -100,6 +102,8 @@ n_chan: 64                    # channels per band used for the uv coverage (more
 # ---- Sub-array choice ----
 mode: resolution              # resolution (matched, round beams), antenna (interlaced arrays) or manual
 min_antennas: 25              # each band's sub-array keeps at least this many (the array is split between the bands)
+n_starts: 10                  # resolution and antenna: searches to run, from the balanced start and then random
+                              # balanced splits; the lowest cost wins (1 = the balanced start only, fastest)
 resolution_tolerance: 0.15    # resolution: beam sizes (sqrt of major x minor) match within this fraction
 robust: 0.0                   # Briggs robust of the predicted (and matched) beams: -2 ~ uniform, 2 ~ natural
 elongation_weight: 2.0        # resolution: weight of beam elongation, major / minor - 1 (0 = ignore it)
@@ -229,6 +233,8 @@ def check_config(cfg):
                                                          "balance_weight") if cfg[key] < 0]
     if cfg["n_chan"] < 1:
         problems.append("n_chan: must be at least 1")
+    if not isinstance(cfg["n_starts"], int) or cfg["n_starts"] < 1:
+        problems.append("n_starts: must be a whole number, at least 1")
     if not -2 <= cfg["robust"] <= 2:
         problems.append("robust: must be from -2 (close to uniform) to 2 (close to natural)")
 
@@ -600,17 +606,20 @@ def total_cost(assign, terms):
 # A split is one band index per antenna (-1 for an antenna no band may use).
 
 
-def initial_split(allowed, names):
+def initial_split(allowed, names, rng=None):
     """
     Balanced starting split. Antennas allowed in only one band go there first; the rest, from the array
-    centre outwards, each go to the band with the fewest antennas so far, so every band gets a similar
-    spread of short and long baselines. allowed has shape (n_band, n_ant).
+    centre outwards (or in a random order, given a numpy Generator rng), each go to the band with the fewest
+    antennas so far, so every band gets a similar spread of short and long baselines. allowed has shape
+    (n_band, n_ant).
     """
     assign = np.full(len(names), -1)
     counts = np.zeros(len(allowed), int)
 
-    # Antennas with one choice first, then the rest from the centre outwards
+    # Antennas with one choice first, then the rest from the centre outwards (or at random)
     radius = np.hypot(*np.array([ANTENNAS[name][:2] for name in names]).T)
+    if rng is not None:
+        radius = rng.permutation(radius)
     order = sorted(range(len(names)), key=lambda k: (allowed[:, k].sum() > 1, radius[k]))
 
     for k in order:
@@ -622,16 +631,18 @@ def initial_split(allowed, names):
     return assign
 
 
-def improve_split(assign, allowed, cost, min_ant, names, bands):
+def improve_split(assign, allowed, cost, min_ant, names, bands, verbose=True):
     """
     Local search on the split. Each round tries every move of one antenna to another band it is allowed
     in, and every swap of two antennas between bands, then applies the change that lowers the cost most.
-    Stops when no change helps. No band drops below min_ant antennas. Prints the cost after every round.
+    Stops when no change helps. No band drops below min_ant antennas. Returns the split and the number of
+    rounds; verbose prints the cost after every round.
     """
     assign = assign.copy()
     current = cost(assign)
     used = np.flatnonzero(assign >= 0)
-    print(f"  start      cost {show_cost(current)}")
+    if verbose:
+        print(f"  start      cost {show_cost(current)}")
 
     for n in count(1):
         counts = np.bincount(assign[used], minlength=len(allowed))
@@ -657,11 +668,12 @@ def improve_split(assign, allowed, cost, min_ant, names, bands):
             if trial_cost < current:
                 current, best, best_change = trial_cost, trial, change
         if best is None:
-            return assign
+            return assign, n - 1
 
         # Report the round's change and the new cost
-        moved = ", ".join(f"{names[k]} {bands[assign[k]]}->{bands[b]}" for k, b in best_change.items())
-        print(f"  round {n:<4} cost {show_cost(current)}  ({moved})")
+        if verbose:
+            moved = ", ".join(f"{names[k]} {bands[assign[k]]}->{bands[b]}" for k, b in best_change.items())
+            print(f"  round {n:<4} cost {show_cost(current)}  ({moved})")
         assign = best
 
 # ==========================================================================
@@ -925,12 +937,31 @@ def choose_split(cfg, res, names, ant1, ant2, lists=None):
                         balance_weight=cfg["balance_weight"])
     cost = partial(total_cost, terms=terms)
 
-    # A balanced start, then a local search on the cost
+    # A local search from the balanced start, printing each round
     start = initial_split(allowed, names)
     print(f"\nSplit search ({cfg['mode']} mode): cost = [metric 1, metric 2]; metric 1 = {terms(start)[0][0]} "
           "(compared first), metric 2 = weighted sum of the other cost terms (only breaks ties)")
-    assign = improve_split(start, allowed, cost, cfg["min_antennas"], names, bands)
-    return assign, {"start": start, "terms": terms, "note": note}
+    if cfg["n_starts"] > 1:
+        print("  Start 1 (balanced, every round shown)")
+    results = [improve_split(start, allowed, cost, cfg["min_antennas"], names, bands)[0]]
+
+    # Then from random balanced starts (seeded, so a re-run repeats them), one line each
+    rng = np.random.default_rng(SEARCH_SEED)
+    for i in range(2, cfg["n_starts"] + 1):
+        random_start = initial_split(allowed, names, rng)
+        found, rounds = improve_split(random_start, allowed, cost, cfg["min_antennas"], names, bands, verbose=False)
+        print(f"  Start {i:<3} (random)  cost {show_cost(cost(random_start))} -> {show_cost(cost(found))} "
+              f"after {rounds} rounds")
+        results.append(found)
+
+    # The lowest cost wins (the earliest start on a tie); how many starts reached it shows how sure the search is
+    costs = [cost(found) for found in results]
+    best = min(range(len(results)), key=lambda i: costs[i])
+    hits = sum(np.allclose(c, costs[best]) for c in costs)
+    if cfg["n_starts"] > 1:
+        print(f"  Best: start {best + 1}, cost {show_cost(costs[best])}, reached by {hits} of {len(results)} starts")
+    return results[best], {"start": start, "terms": terms, "note": note, "starts": len(results), "best": best + 1,
+                           "hits": hits}
 
 
 def band_results(res, assign, ant1, ant2, row_bl, reach, robust):
@@ -1076,6 +1107,9 @@ def print_report(cfg, res, names, assign, split, r_cut):
         sum_start, sum_end = (sum(weight * value for _, weight, value in parts) for parts in (parts_start, parts_end))
         row("Split cost", "[metric 1, metric 2], each 0 when perfect: metric 1 is compared first, metric 2 only "
             "breaks ties" + (f"; {split['note']}" if split["note"] else ""), 0)
+        if split["starts"] > 1:
+            row("Search", f"{split['starts']} starts (balanced, then random): the chosen split is from start "
+                f"{split['best']}; {split['hits']} of {split['starts']} starts reached its cost")
         row("Metric 1", f"{name}: {first_start:.4f} at the balanced start -> {first_end:.4f} for the chosen split")
         row("Metric 2", f"weighted sum of these terms: {sum_start:.4f} -> {sum_end:.4f}")
 

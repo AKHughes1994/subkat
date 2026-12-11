@@ -30,6 +30,20 @@ outwards. Each round then tries:
 It applies the single change that lowers the cost most, and stops when no change helps. No band drops below
 `min_antennas`.
 
+**Several starts.** A search like this stops at a local optimum: a split that no single move or swap improves,
+which isn't necessarily the best split. So the search runs `n_starts` times (default 10): first from the balanced
+start, where every round is printed, then from random balanced splits, each printed on one line. The split with
+the lowest cost wins, and the earliest start wins a tie. The random starts are seeded, so the same config always
+gives the same split.
+
+The report also says how many starts reached the winning cost:
+- **Most of them:** the search keeps finding the same answer, so a better split is unlikely to exist.
+- **Only one:** the cost landscape is rugged, and a larger `n_starts` might find something better.
+
+Starts can also reach the same cost with different splits. Those are equally good, and `subkat` keeps the earliest.
+In `antenna` mode this is common, as many splits reach the lowest possible mix error (see
+[below](#metric-2-is-every-patch-of-the-array-split-the-same-way)).
+
 ## resolution
 
 **Goal:** every band gets the same resolution, with beams as round, and uv coverage as free of gaps, as possible.
