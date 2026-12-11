@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subkat"
+version = "0.1.0"
+description = "Split the MeerKAT array between up to three bands observed at the same time"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "xarray", "astropy", "pyerfa", "matplotlib", "PyYAML"]
+
+[project.optional-dependencies]
+ms = ["dask-ms[xarray]"]   # only for validating against a measurement set: subkat data.ms
+
+[project.scripts]
+subkat = "subkat.subarray:main"
+
+[tool.setuptools]
+packages = ["subkat"]

@@ -1,0 +1,39 @@
+# Pinned versions subkat is known to work with, on Python 3.12.3. Optional: pip install . alone installs the
+# latest versions. To use these instead (from the repository root):
+#   python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && pip install --no-deps .
+
+# ==== subkat/utils.py ====
+numpy==2.5.5                   # array maths
+xarray==2026.12.0              # labelled arrays for the simulated track and the MS columns
+astropy==8.0.3                 # times (UTC -> TT/UT1), coordinates and the array centre location
+pyerfa==2.0.1.5                # J2000 <-> Earth-fixed rotation (precession, nutation, Earth rotation)
+
+# ==== subkat/plots.py, subkat/subarray.py ====
+matplotlib==3.11.2             # plots
+PyYAML==6.0.4                  # reads and writes the sub-array config and summary
+dask-ms[xarray]==0.3.0         # reads a MeerKAT MS for subkat data.ms validation (brings dask and arcae)
+
+# ==== Pulled in by the packages above (pinned to the tested versions) ====
+appdirs==1.4.4
+arcae==0.4.0a17                # CASA table access used by dask-ms
+astropy-iers-data==0.2026.12.7.0.34.41
+click==8.5.1
+cloudpickle==3.1.3
+contourpy==1.4.0
+cycler==0.12.1
+dask==2026.11.0
+donfig==0.8.1.post1
+fonttools==4.69.1
+fsspec==2026.9.0
+kiwisolver==1.5.1
+locket==1.0.0
+packaging==26.4
+pandas==3.1.2
+partd==1.4.2
+pillow==13.0.0
+pyarrow==26.0.1
+pyparsing==3.3.3
+python-dateutil==4.0.0
+rarg-python-patterns==0.0.5
+toolz==1.2.0
+tzdata==2026.6
